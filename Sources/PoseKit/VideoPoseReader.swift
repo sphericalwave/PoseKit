@@ -14,12 +14,6 @@ import AVFoundation
 import Vision
 import ImageIO
 
-public struct TimedPose: Sendable {
-    /// Seconds from the start of the range read.
-    public let time: Double
-    public let observation: PoseObservation
-}
-
 public enum VideoPoseReader {
     public enum ReadError: LocalizedError {
         case noVideoTrack
@@ -103,14 +97,17 @@ public enum VideoPoseReader {
         let step = 1 / max(fps, 1)
         var nextTime = start
         var poses: [TimedPose] = []
-        while let buffer = output.copyNextSampleBuffer() {
+        // Drained every frame: a whole workout is tens of thousands of them.
+        while let buffer = autoreleasepool(invoking: { output.copyNextSampleBuffer() }) {
             try Task.checkCancellation()
             let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
             guard time + 0.0001 >= nextTime, let pixels = CMSampleBufferGetImageBuffer(buffer) else { continue }
             nextTime += step
             progress(min(1, (time - start) / (end - start)))
 
-            guard var observation = BodyPoseDetector.detect(in: pixels, orientation: orientation) else { continue }
+            guard var observation = autoreleasepool(invoking: {
+                BodyPoseDetector.detect(in: pixels, orientation: orientation)
+            }) else { continue }
             observation.aspectRatio = aspect
             poses.append(TimedPose(time: time - start, observation: observation))
         }

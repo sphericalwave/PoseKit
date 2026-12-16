@@ -69,3 +69,14 @@ public struct PoseObservation: Sendable {
         return acos(cosine) * 180.0 / Double.pi
     }
 }
+
+public struct TimedPose: Sendable {
+    /// Seconds from the start of the range read.
+    public let time: Double
+    public let observation: PoseObservation
+
+    public init(time: Double, observation: PoseObservation) {
+        self.time = time
+        self.observation = observation
+    }
+}
