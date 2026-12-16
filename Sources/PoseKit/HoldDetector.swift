@@ -25,6 +25,19 @@ public struct DetectedHold: Sendable, Codable, Equatable {
     public let end: Double
     /// By `JointAngle.rawValue`.
     public let angles: [String: Angle]
+
+    /// Every angle visible in `poses`, summed up. For measuring a stretch
+    /// again after its times were corrected by hand.
+    public static func angles(in poses: [TimedPose]) -> [String: Angle] {
+        var out: [String: Angle] = [:]
+        for angle in JointAngle.allCases {
+            let v = poses.compactMap { angle.measure($0.observation) }.sorted()
+            guard !v.isEmpty else { continue }
+            out[angle.rawValue] = Angle(median: v[v.count / 2], low: v[v.count / 10], high: v[v.count * 9 / 10],
+                                        coverage: Double(v.count) / Double(poses.count))
+        }
+        return out
+    }
 }
 
 public struct HoldDetector: Sendable {
@@ -68,7 +81,7 @@ public struct HoldDetector: Sendable {
         return joined.compactMap { span in
             let start = poses[span.lowerBound].time, end = poses[span.upperBound].time
             guard end - start >= minimumSeconds else { return nil }
-            let angles = Self.angles(in: poses[span])
+            let angles = DetectedHold.angles(in: Array(poses[span]))
             return Self.isStanding(angles) ? nil : DetectedHold(start: start, end: end, angles: angles)
         }
     }
@@ -123,17 +136,6 @@ public struct HoldDetector: Sendable {
             if !moved.isEmpty { moves.append(moved[moved.count / 2]) }
         }
         return count >= 5 ? moves.max() : nil
-    }
-
-    private static func angles(in poses: ArraySlice<TimedPose>) -> [String: DetectedHold.Angle] {
-        var out: [String: DetectedHold.Angle] = [:]
-        for angle in JointAngle.allCases {
-            let v = poses.compactMap { angle.measure($0.observation) }.sorted()
-            guard !v.isEmpty else { continue }
-            out[angle.rawValue] = .init(median: v[v.count / 2], low: v[v.count / 10], high: v[v.count * 9 / 10],
-                                        coverage: Double(v.count) / Double(poses.count))
-        }
-        return out
     }
 
     /// Upright with straight hips and knees.
