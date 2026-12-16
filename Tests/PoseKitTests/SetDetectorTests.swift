@@ -28,8 +28,10 @@ final class SetDetectorTests: XCTestCase {
         mutating func reps(_ n: Int, from rest: Double, to turn: Double, seconds: Double = 3, pause: Double = 0.5) {
             let frames = Int(seconds * 10)
             for _ in 0..<n {
-                angles += (0..<frames).map { i in
-                    rest + (turn - rest) * (1 - cos(2 * .pi * Double(i) / Double(frames))) / 2
+                for i in 0..<frames {
+                    let phase: Double = 2 * Double.pi * Double(i) / Double(frames)
+                    let depth: Double = (1 - cos(phase)) / 2
+                    angles.append(rest + (turn - rest) * depth)
                 }
                 hold(rest, seconds: pause)
             }
