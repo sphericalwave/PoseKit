@@ -29,11 +29,13 @@ public enum VideoPoseReader {
 
     /// - Parameters:
     ///   - range: seconds into the video; nil reads the whole file.
+    ///   - brighten: lift the shadows before looking, for dim rooms.
     ///   - progress: 0…1, called off the main actor.
     public static func read(
         url: URL,
         range: ClosedRange<Double>? = nil,
         fps: Double = 10,
+        brighten: Bool = false,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> [TimedPose] {
         let asset = AVURLAsset(url: url)
@@ -53,7 +55,7 @@ public enum VideoPoseReader {
 
         let poses = try await Task.detached(priority: .userInitiated) {
             try decode(asset: asset, track: track, start: start, end: end, fps: fps,
-                       orientation: orientation, aspect: aspect, progress: progress)
+                       orientation: orientation, aspect: aspect, brighten: brighten, progress: progress)
         }.value
         guard !poses.isEmpty else { throw ReadError.noBodyFound }
         return poses
@@ -82,6 +84,7 @@ public enum VideoPoseReader {
         fps: Double,
         orientation: CGImagePropertyOrientation,
         aspect: Double,
+        brighten: Bool,
         progress: @Sendable (Double) -> Void
     ) throws -> [TimedPose] {
         let reader = try AVAssetReader(asset: asset)
@@ -106,7 +109,7 @@ public enum VideoPoseReader {
             progress(min(1, (time - start) / (end - start)))
 
             guard var observation = autoreleasepool(invoking: {
-                BodyPoseDetector.detect(in: pixels, orientation: orientation)
+                BodyPoseDetector.detect(in: pixels, orientation: orientation, brighten: brighten)
             }) else { continue }
             observation.aspectRatio = aspect
             poses.append(TimedPose(time: time - start, observation: observation))

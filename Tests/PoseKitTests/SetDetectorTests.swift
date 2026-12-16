@@ -108,7 +108,47 @@ final class SetDetectorTests: XCTestCase {
         var clip = Clip()
         clip.hold(175, seconds: 2)
         clip.reps(4, from: 175, to: 80)
-        let a = WorkoutAnalysis(version: WorkoutAnalysis.currentVersion, sets: analyze(clip))
+        let a = WorkoutAnalysis(version: WorkoutAnalysis.currentVersion, sets: analyze(clip), holds: [])
         XCTAssertEqual(try JSONDecoder().decode(WorkoutAnalysis.self, from: JSONEncoder().encode(a)), a)
+    }
+
+    // MARK: - Holds
+
+    private func holds(_ clip: Clip) -> [DetectedHold] {
+        HoldDetector().holds(in: clip.angles.enumerated().map {
+            TimedPose(time: Double($0.offset) / 10, observation: figure(knee: $0.element))
+        })
+    }
+
+    func testFindsAHoldButNotStanding() throws {
+        var clip = Clip()
+        clip.hold(175, seconds: 20)
+        XCTAssertTrue(holds(clip).isEmpty)
+
+        // Kneeling moves every joint in real life; here drop the hips too.
+        let poses = (0..<500).map { i -> TimedPose in
+            let held = (150..<450).contains(i)
+            var o = figure(knee: held ? 90 : 175, x: held ? 0.5 : 0.1 + 0.8 * Double(i % 40) / 40)
+            if held { o.points[.leftKnee] = .init(location: CGPoint(x: 0.7, y: 0.45), confidence: 0.9) }
+            return TimedPose(time: Double(i) / 10, observation: o)
+        }
+        let found = HoldDetector().holds(in: poses)
+        XCTAssertEqual(found.count, 1)
+        let hold = try XCTUnwrap(found.first)
+        XCTAssertEqual(hold.start, 15, accuracy: 1)
+        XCTAssertEqual(hold.end, 45, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(hold.angles["trunkLean"]).median, 0, accuracy: 0.01)
+    }
+
+    func testTrunkLeanAndThighSplit() {
+        func seen(_ p: [BodyJoint: CGPoint]) -> PoseObservation {
+            PoseObservation(points: p.mapValues { .init(location: $0, confidence: 0.9) })
+        }
+        let hips = CGPoint(x: 0.5, y: 0.5)
+        XCTAssertEqual(JointAngle.trunkLean.measure(seen([.root: hips, .neck: CGPoint(x: 0.8, y: 0.5)]))!, 90, accuracy: 0.01)
+        XCTAssertEqual(JointAngle.trunkLean.measure(seen([.root: hips, .neck: CGPoint(x: 0.2, y: 0.2)]))!, 135, accuracy: 0.01)
+        XCTAssertEqual(JointAngle.thighSplit.measure(seen([
+            .leftHip: hips, .rightHip: hips,
+            .leftKnee: CGPoint(x: 0.7, y: 0.5), .rightKnee: CGPoint(x: 0.3, y: 0.5)]))!, 180, accuracy: 0.01)
     }
 }

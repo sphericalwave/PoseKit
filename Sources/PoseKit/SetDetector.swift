@@ -45,6 +45,7 @@ public struct WorkoutAnalysis: Sendable, Codable, Equatable {
 
     public let version: Int
     public let sets: [DetectedSet]
+    public let holds: [DetectedHold]
 }
 
 public struct SetDetector: Sendable {
@@ -54,13 +55,16 @@ public struct SetDetector: Sendable {
     public var minimumSwing = 25.0
     /// Longest rest between two reps of the same set, in seconds.
     public var longestPause = 6.0
+    /// Least of a set's frames the counted joint must be visible in.
+    public var minimumCoverage = 0.8
+    public var holdDetector = HoldDetector()
 
     public init() {}
 
     public func analyze(_ poses: [TimedPose]) -> WorkoutAnalysis {
         let tracks = Dictionary(uniqueKeysWithValues: JointAngle.allCases.map { ($0, Self.track($0, in: poses)) })
         var candidates: [Candidate] = []
-        for joint in JointAngle.allCases {
+        for joint in JointAngle.limbs {
             for piece in Self.split(tracks[joint]!, atGapsOver: 1.5) {
                 // Which end of the movement is rest isn't known yet (a squat
                 // rests straight, a press rests bent), so try both.
@@ -69,9 +73,14 @@ public struct SetDetector: Sendable {
             }
         }
 
+        // A still body doesn't settle it: tracking jitter during a hold can
+        // look like a few reps, and a bench press moves only the arms. Reps
+        // that fill most of the time are a set; otherwise it's a hold.
+        let holds = holdDetector.holds(in: poses)
         var chosen: [Candidate] = []
         for c in candidates.sorted(by: { $0.score > $1.score })
-        where !chosen.contains(where: { c.start < $0.end && $0.start < c.end }) {
+        where !chosen.contains(where: { c.start < $0.end && $0.start < c.end })
+            && !holds.contains(where: { c.start < $0.end && $0.start < c.end && !c.fills($0) }) {
             chosen.append(c)
         }
         let sets = chosen.sorted { $0.start < $1.start }.map { c in
@@ -80,7 +89,8 @@ public struct SetDetector: Sendable {
                             angles: Self.ranges(tracks, from: s.start, to: s.end))
             })
         }
-        return WorkoutAnalysis(version: WorkoutAnalysis.currentVersion, sets: sets)
+        return WorkoutAnalysis(version: WorkoutAnalysis.currentVersion, sets: sets,
+                               holds: holds.filter { h in !chosen.contains { $0.fills(h) } })
     }
 
     // MARK: - Reps on one joint
@@ -105,6 +115,10 @@ public struct SetDetector: Sendable {
         let score: Double
         var start: Double { swings[0].start }
         var end: Double { swings[swings.count - 1].end }
+
+        func fills(_ hold: DetectedHold) -> Bool {
+            min(end, hold.end) - max(start, hold.start) > (hold.end - hold.start) / 2
+        }
     }
 
     private func groups(in track: [Sample], joint: JointAngle, restsStraight: Bool,
@@ -128,6 +142,7 @@ public struct SetDetector: Sendable {
             guard !window.isEmpty, !Self.isTravelling(window) else { return nil }
             let seen = series.filter { $0.t >= first.start && $0.t <= last.end }
             let coverage = min(1, Double(seen.count) / Double(window.count))
+            guard coverage >= minimumCoverage else { return nil }
 
             let sizes = run.map(\.size)
             let size = Self.median(sizes)

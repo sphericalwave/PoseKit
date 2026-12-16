@@ -25,12 +25,13 @@ set of joint-angle specs) for a live 0-100 score plus per-metric detail.
 - `MovementMetric` — a range-of-motion metric: one body segment's signed angle against a reference line, filmed side-on (e.g. `.shoulderFlexion`, humerus vs torso, reads past 180° for hyperflexion)
 - `MetricTracker` — feeds a clip or live session through a metric, finds the peak and the longest steady hold, and returns a Codable `MovementMeasurement`
 - `VideoPoseReader` — samples a video file through Vision and measures a metric across it; behind `canImport(Vision)`
-- `JointAngle` — the eight interior angles (elbow, shoulder, hip, knee per side) read from each pose
+- `JointAngle` — elbow, shoulder, hip and knee angles per side, plus trunk lean from upright and the opening between the thighs. Spine rounding and twist can't be read from 2D joints
 - `SetDetector` — finds sets and reps in a whole workout's poses, with times and joint-angle ranges per rep; returns a Codable `WorkoutAnalysis`. It doesn't name the exercise
+- `HoldDetector` — finds held positions (lunges, splits) and the angles during them, skipping plain standing
 
 ## Analyze a video from the Mac
 
-`Tools/analyze-video.sh workout.mov out.json` prints the sets found and writes the full analysis.
+`Tools/analyze-video.sh workout.mov out.json` prints the sets and holds found and writes the full analysis.
 
 ## Dependencies
 
