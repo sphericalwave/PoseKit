@@ -10,6 +10,7 @@
 import Vision
 import CoreVideo
 import CoreGraphics
+import CoreImage
 
 public enum BodyPoseDetector {
 
@@ -27,11 +28,20 @@ public enum BodyPoseDetector {
     ]
 
     /// Detect the most prominent body pose in a frame. Returns nil if no body
-    /// is found.
+    /// is found. `brighten` lifts the shadows first, which finds far more of
+    /// someone in dark clothes in a dim room.
     public static func detect(in pixelBuffer: CVPixelBuffer,
-                              orientation: CGImagePropertyOrientation = .up) -> PoseObservation? {
+                              orientation: CGImagePropertyOrientation = .up,
+                              brighten: Bool = false) -> PoseObservation? {
         let request = VNDetectHumanBodyPoseRequest()
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+        let handler: VNImageRequestHandler
+        if brighten {
+            let image = CIImage(cvPixelBuffer: pixelBuffer)
+                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 0.45])
+            handler = VNImageRequestHandler(ciImage: image, orientation: orientation, options: [:])
+        } else {
+            handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+        }
         do { try handler.perform([request]) } catch { return nil }
         guard let observation = request.results?.first else { return nil }
         return map(observation)
